@@ -78,7 +78,8 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
             body.content(),
             body.category(),
             body.deepLink(),
-            body.webLink());
+            body.webLink(),
+            body.noticeId());
 
     validateDto(finalDto);
     sendPushFacade.sendPush(finalDto);
@@ -99,7 +100,8 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
             body.content(),
             body.category(),
             body.deepLink(),
-            body.webLink());
+            body.webLink(),
+            body.noticeId());
 
     validateDto(finalDto);
     sendPushFacade.sendPushAll(finalDto);

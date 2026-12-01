@@ -210,7 +210,8 @@ public class ApiGatewayHandler
             body.content(),
             body.category(),
             body.deepLink(),
-            body.webLink());
+            body.webLink(),
+            body.noticeId());
 
     validateDto(sendPushMessageDto);
     sendPushFacade.sendPush(sendPushMessageDto);
@@ -227,7 +228,8 @@ public class ApiGatewayHandler
             body.content(),
             body.category(),
             body.deepLink(),
-            body.webLink());
+            body.webLink(),
+            body.noticeId());
 
     validateDto(sendAllPushMessageDto);
     sendPushFacade.sendPushAll(sendAllPushMessageDto);

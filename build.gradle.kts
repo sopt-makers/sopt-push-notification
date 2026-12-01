@@ -52,6 +52,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
     testImplementation("org.mockito:mockito-core:5.5.0")
     testImplementation("org.mockito:mockito-junit-jupiter:5.5.0")
+    // Gradle 9는 JUnit Platform 런처를 자동으로 넣지 않는다
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.0")
 
     // Lombok
     compileOnly("org.projectlombok:lombok:1.18.32")
