@@ -1,0 +1,18 @@
+{
+  "detail-type": "PushRequest",
+  "source": "sopt.makers",
+  "detail": {
+    "header": {
+      "action": "sendAll",
+      "transactionId": "test-txn-official-notice",
+      "service": "operation",
+      "alarmId": "197"
+    },
+    "body": {
+      "title": "공식 공지 테스트",
+      "content": "operation 어드민에서 예약한 공식 공지입니다.",
+      "category": "OFFICIAL_NOTICE",
+      "noticeId": 7
+    }
+  }
+}

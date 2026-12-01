@@ -84,7 +84,8 @@ public class SendPushFacade {
               WebHookType.SEND,
               pushContext.deepLink(),
               pushContext.webLink(),
-              userIds);
+              userIds,
+              pushContext.noticeId());
       webHookService.pushSuccessWebHook(pushSuccessMessageDto);
     }
 
@@ -162,7 +163,8 @@ public class SendPushFacade {
               WebHookType.SEND_ALL,
               pushContext.deepLink(),
               pushContext.webLink(),
-              Set.of(User.ALL.getValue()));
+              Set.of(User.ALL.getValue()),
+              pushContext.noticeId());
       webHookService.pushSuccessWebHook(pushSuccessMessageDto);
     } catch (Exception e) {
       log.warn("Failed to send webhook for successful push. messageId: {}", messageId, e);

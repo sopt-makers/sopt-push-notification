@@ -49,9 +49,12 @@ dependencies {
     implementation("com.fasterxml.uuid:java-uuid-generator:4.2.0")
     
     // Test
-    testImplementation("org.junit.jupiter:junit-jupiter:5.10.0")
+    testImplementation(platform("org.junit:junit-bom:5.10.0"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.mockito:mockito-core:5.5.0")
     testImplementation("org.mockito:mockito-junit-jupiter:5.5.0")
+    // Gradle 9는 JUnit Platform 런처를 자동으로 넣지 않는다. 버전은 위 BOM을 따른다
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     // Lombok
     compileOnly("org.projectlombok:lombok:1.18.32")

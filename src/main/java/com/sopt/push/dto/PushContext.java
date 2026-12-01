@@ -10,7 +10,8 @@ public record PushContext(
     String webLink,
     String deepLink,
     Services service,
-    Category category) {
+    Category category,
+    Long noticeId) {
 
   public static PushContext from(RequestSendPushMessageDto dto) {
     return new PushContext(
@@ -20,7 +21,8 @@ public record PushContext(
         dto.webLink(),
         dto.deepLink(),
         dto.service(),
-        dto.category());
+        dto.category(),
+        dto.noticeId());
   }
 
   public static PushContext from(RequestSendAllPushMessageDto dto) {
@@ -31,6 +33,7 @@ public record PushContext(
         dto.webLink(),
         dto.deepLink(),
         dto.service(),
-        dto.category());
+        dto.category(),
+        dto.noticeId());
   }
 }

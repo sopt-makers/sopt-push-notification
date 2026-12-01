@@ -12,4 +12,5 @@ public record RequestSendPushMessageDto(
     String content,
     Category category,
     String deepLink,
-    String webLink) {}
+    String webLink,
+    Long noticeId) {}
