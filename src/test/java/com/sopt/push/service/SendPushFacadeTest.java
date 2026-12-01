@@ -1,6 +1,7 @@
 package com.sopt.push.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.Mockito.verify;
@@ -82,6 +83,21 @@ class SendPushFacadeTest {
             7L));
 
     assertEquals(7L, captureWebhook().noticeId());
+  }
+
+  @Test
+  @DisplayName("공지 ID가 없는 기존 발송은 웹훅에도 공지 ID가 없다")
+  void sendWithoutNoticeIdKeepsWebhookUnchanged() {
+    when(userService.findTokenByUserIds(anySet()))
+        .thenReturn(Set.of(new UserTokenInfoDto("1", "token", "arn", Platform.ANDROID, null)));
+    when(notificationService.platformPush(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn("sns-id");
+
+    sendPushFacade.sendPush(
+        new RequestSendPushMessageDto(
+            "tx", Services.CREW, Set.of("1"), "제목", "본문", Category.NEWS, null, null, null));
+
+    assertNull(captureWebhook().noticeId());
   }
 
   private PushSuccessMessageDto captureWebhook() {
