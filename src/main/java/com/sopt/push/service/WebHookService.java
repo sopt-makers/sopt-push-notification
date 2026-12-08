@@ -18,6 +18,7 @@ import com.sopt.push.config.EnvConfig;
 import com.sopt.push.config.ObjectMapperConfig;
 import com.sopt.push.dto.PushSuccessMessageDto;
 import com.sopt.push.dto.ScheduleSuccessWebHookDto;
+import com.sopt.push.enums.Category;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -31,6 +32,8 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class WebHookService {
 
+  private static final String APP_WEBHOOK_API_KEY_HEADER = "apiKey";
+
   private final HttpClient httpClient;
   private final ObjectMapper objectMapper;
   private final EnvConfig envConfig;
@@ -43,8 +46,14 @@ public class WebHookService {
 
   public void pushSuccessWebHook(PushSuccessMessageDto dto) {
     String url = envConfig.getMakersAppServerUrl();
-    String body = toJson(dto);
-    sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
+    HttpRequest.Builder request = requestBuilder(url, HTTP_METHOD_POST, toJson(dto));
+    if (dto.category() == Category.OFFICIAL_NOTICE) {
+      String apiKey = envConfig.getOfficialNoticeWebhookApiKey();
+      if (apiKey != null) {
+        request.header(APP_WEBHOOK_API_KEY_HEADER, apiKey);
+      }
+    }
+    sendWebhook(request.build(), SYSTEM_NAME_APP_SERVER);
   }
 
   public void scheduleSuccessWebHook(String alarmId) {
@@ -57,14 +66,12 @@ public class WebHookService {
         new ScheduleSuccessWebHookDto(
             ZonedDateTime.now(ZoneId.of(TIME_ZONE_KST)).format(FORMATTER));
 
-    String body = toJson(dto);
-    sendWebhook(url, HTTP_METHOD_PATCH, body, SYSTEM_NAME_OPERATION_SERVER);
+    sendWebhook(
+        requestBuilder(url, HTTP_METHOD_PATCH, toJson(dto)).build(), SYSTEM_NAME_OPERATION_SERVER);
   }
 
-  private void sendWebhook(String url, String method, String body, String systemName) {
+  private void sendWebhook(HttpRequest request, String systemName) {
     try {
-      HttpRequest request = createRequest(url, method, body);
-
       HttpResponse<String> response =
           httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
@@ -99,13 +106,12 @@ public class WebHookService {
     }
   }
 
-  private HttpRequest createRequest(String url, String method, String body) {
+  private HttpRequest.Builder requestBuilder(String url, String method, String body) {
     return HttpRequest.newBuilder()
         .uri(URI.create(url))
         .header(HEADER_CONTENT_TYPE, MEDIA_TYPE_APPLICATION_JSON)
         .method(method, HttpRequest.BodyPublishers.ofString(body))
-        .timeout(Duration.ofSeconds(HTTP_REQUEST_TIMEOUT_SECONDS))
-        .build();
+        .timeout(Duration.ofSeconds(HTTP_REQUEST_TIMEOUT_SECONDS));
   }
 
   private boolean isSuccess(int status) {

@@ -30,6 +30,12 @@ Parameters:
   MakersOperationServerUrl:
     Type: String
 
+  OfficialNoticeWebhookApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Shared key for official notice callbacks to the app server
+
   SlackFailureWebhookUrl:
     Type: String
     NoEcho: true
@@ -52,6 +58,7 @@ Globals:
         ALL_TOPIC_ARN: !Ref AllTopicArn
         MAKERS_APP_SERVER_URL: !Ref MakersAppServerUrl
         MAKERS_OPERATION_SERVER_URL: !Ref MakersOperationServerUrl
+        OFFICIAL_NOTICE_WEBHOOK_API_KEY: !Ref OfficialNoticeWebhookApiKey
         SLACK_FAILURE_WEBHOOK_URL: !Ref SlackFailureWebhookUrl
 
 Resources:
