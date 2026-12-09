@@ -51,6 +51,7 @@ public class Constants {
   public static final String HTTP_METHOD_PATCH = "PATCH";
   public static final String HTTP_METHOD_POST = "POST";
   public static final String URL_PATH_FORMAT_ID = "%s/%s";
+  public static final String URL_PATH_FORMAT_FAILURE = "%s/%s/failure";
 
   public static final String SYSTEM_NAME_APP_SERVER = "APP SERVER";
   public static final String SYSTEM_NAME_OPERATION_SERVER = "OPERATION SERVER";

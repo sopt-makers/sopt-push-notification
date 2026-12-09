@@ -43,7 +43,13 @@ public class SendPushFacade {
     this.endpointFacade = endpointFacade;
   }
 
-  public void sendPush(RequestSendPushMessageDto dto) {
+  /**
+   * 대상 발송.
+   *
+   * @return 한 명 이상에게 보냈으면 true(일부만 성공해도 true). 토큰이 있는 대상이 없거나 전원 실패하면 false. 앱 서버 웹훅(알림함 등록)이 실패하면
+   *     지금처럼 예외를 던진다. 즉시 발송(API Gateway)은 반환값을 쓰지 않고, 예약 발송(EventBridge)은 false·예외를 실패 콜백으로 알린다.
+   */
+  public boolean sendPush(RequestSendPushMessageDto dto) {
 
     PushContext pushContext = PushContext.from(dto);
     final Set<String> userIds = dto.userIds();
@@ -51,7 +57,7 @@ public class SendPushFacade {
     Set<UserTokenInfoDto> users = userService.findTokenByUserIds(userIds);
     if (users.isEmpty()) {
       log.warn("No users found for push.");
-      return;
+      return false;
     }
 
     final String messageId = UUID.randomUUID().toString();
@@ -110,6 +116,7 @@ public class SendPushFacade {
             null);
 
     historyService.createLog(createHistoryDto);
+    return notificationStatus != NotificationStatus.FAIL;
   }
 
   private String sendToUser(
@@ -134,7 +141,13 @@ public class SendPushFacade {
     return null;
   }
 
-  public void sendPushAll(RequestSendAllPushMessageDto dto) {
+  /**
+   * 전체 발송(토픽). 토픽 발송이 실패하면 지금처럼 예외를 던진다.
+   *
+   * @return 앱 서버 웹훅(알림함 등록)까지 성공했으면 true. 웹훅이 실패하면 푸시는 나갔어도 false다(알림함에서 공지를 열 수 없어 다시 보내야 한다). 웹훅
+   *     실패는 지금처럼 예외를 던지지 않으므로 즉시 발송(API Gateway)의 동작은 그대로다.
+   */
+  public boolean sendPushAll(RequestSendAllPushMessageDto dto) {
     PushContext pushContext = PushContext.from(dto);
     final String messageId = UUID.randomUUID().toString();
     String actualSnsMessageId;
@@ -153,6 +166,7 @@ public class SendPushFacade {
       throw new ExternalException(errorMessage, e);
     }
 
+    boolean webhookSucceeded = false;
     try {
       PushSuccessMessageDto pushSuccessMessageDto =
           new PushSuccessMessageDto(
@@ -166,6 +180,7 @@ public class SendPushFacade {
               Set.of(User.ALL.getValue()),
               pushContext.noticeId());
       webHookService.pushSuccessWebHook(pushSuccessMessageDto);
+      webhookSucceeded = true;
     } catch (Exception e) {
       log.warn("Failed to send webhook for successful push. messageId: {}", messageId, e);
     }
@@ -194,5 +209,6 @@ public class SendPushFacade {
     } catch (Exception e) {
       log.warn("Failed to create history log for successful push. messageId: {}", messageId, e);
     }
+    return webhookSucceeded;
   }
 }

@@ -17,10 +17,14 @@ import com.sopt.push.enums.Actions;
 import com.sopt.push.service.SendPushFacade;
 import com.sopt.push.service.WebHookService;
 import java.util.Map;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class EventBridgeHandler implements RequestHandler<Map<String, Object>, String> {
+
+  static final String PROCESSED = "EventBridge processed";
+  static final String FAILED = "EventBridge failed";
 
   private final SendPushFacade sendPushFacade;
   private final WebHookService webHookService;
@@ -31,28 +35,65 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
   }
 
   EventBridgeHandler(AppFactory factory) {
-    this.sendPushFacade = factory.sendPushFacade();
-    this.webHookService = factory.webHookService();
+    this(factory.sendPushFacade(), factory.webHookService());
+  }
+
+  EventBridgeHandler(SendPushFacade sendPushFacade, WebHookService webHookService) {
+    this.sendPushFacade = sendPushFacade;
+    this.webHookService = webHookService;
     this.mapper = ObjectMapperConfig.getObjectMapper();
   }
 
+  /**
+   * 예약 발송을 실행하고 결과를 operation 서버에 알린다. 성공이면 성공 콜백, 실패면 실패 콜백을 보낸다.
+   *
+   * <p>실패: 토큰이 있는 대상 0명, 전원 발송 실패, 처리 중 예외(입력 오류, 전체 발송 실패, 앱 서버 웹훅 실패). 일부만 실패(PARTIAL_SUCCESS)는
+   * 성공이다. 웹훅 실패는 푸시가 나갔어도 알림함에서 열 수 없어 운영진이 다시 보내야 하므로 실패로 본다.
+   *
+   * <p>콜백 자체가 실패하면 로그만 남긴다. 성공 콜백이 실패했다고 실패 콜백을 보내지는 않는다(푸시는 나갔다).
+   */
   @Override
   public String handleRequest(Map<String, Object> event, Context context) {
+    CustomEventDetailDto detail;
     try {
-      CustomEventDetailDto detail = extractDetail(event);
-      Actions action = detail.header().action();
-
-      switch (action) {
-        case SEND -> handleSend(detail);
-        case SEND_ALL -> handleSendAll(detail);
-        default -> throw new BusinessException(ErrorMessage.INVALID_REQUEST);
-      }
-
-      return "EventBridge processed";
-
+      detail = extractDetail(event);
     } catch (Exception ex) {
       log.error("EventBridge error: {}", ex.getMessage());
-      return "EventBridge failed";
+      return FAILED;
+    }
+    String alarmId = Objects.isNull(detail.header()) ? null : detail.header().alarmId();
+
+    boolean sent;
+    try {
+      sent = send(detail);
+    } catch (Exception ex) {
+      log.error("EventBridge error: alarmId={} {}", alarmId, ex.getMessage());
+      sent = false;
+    }
+
+    if (sent) {
+      notifyOperation(() -> webHookService.scheduleSuccessWebHook(alarmId), alarmId, "success");
+      return PROCESSED;
+    }
+    log.error("Scheduled push failed. alarmId={}", alarmId);
+    notifyOperation(() -> webHookService.scheduleFailureWebHook(alarmId), alarmId, "failure");
+    return FAILED;
+  }
+
+  private boolean send(CustomEventDetailDto detail) {
+    Actions action = detail.header().action();
+    return switch (action) {
+      case SEND -> handleSend(detail);
+      case SEND_ALL -> handleSendAll(detail);
+      default -> throw new BusinessException(ErrorMessage.INVALID_REQUEST);
+    };
+  }
+
+  private void notifyOperation(Runnable callback, String alarmId, String result) {
+    try {
+      callback.run();
+    } catch (Exception ex) {
+      log.error("Schedule {} callback failed. alarmId={} {}", result, alarmId, ex.getMessage());
     }
   }
 
@@ -65,7 +106,7 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
     return mapper.convertValue(detailObject, CustomEventDetailDto.class);
   }
 
-  private void handleSend(CustomEventDetailDto detail) {
+  private boolean handleSend(CustomEventDetailDto detail) {
     RequestSendPushMessageDto body =
         mapper.convertValue(detail.body(), RequestSendPushMessageDto.class);
 
@@ -82,12 +123,10 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
             body.noticeId());
 
     validateDto(finalDto);
-    sendPushFacade.sendPush(finalDto);
-
-    webHookService.scheduleSuccessWebHook(detail.header().alarmId());
+    return sendPushFacade.sendPush(finalDto);
   }
 
-  private void handleSendAll(CustomEventDetailDto detail) {
+  private boolean handleSendAll(CustomEventDetailDto detail) {
 
     RequestSendAllPushMessageDto body =
         mapper.convertValue(detail.body(), RequestSendAllPushMessageDto.class);
@@ -104,8 +143,6 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
             body.noticeId());
 
     validateDto(finalDto);
-    sendPushFacade.sendPushAll(finalDto);
-
-    webHookService.scheduleSuccessWebHook(detail.header().alarmId());
+    return sendPushFacade.sendPushAll(finalDto);
   }
 }

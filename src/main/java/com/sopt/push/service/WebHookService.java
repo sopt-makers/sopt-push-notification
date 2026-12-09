@@ -9,6 +9,7 @@ import static com.sopt.push.common.Constants.MEDIA_TYPE_APPLICATION_JSON;
 import static com.sopt.push.common.Constants.SYSTEM_NAME_APP_SERVER;
 import static com.sopt.push.common.Constants.SYSTEM_NAME_OPERATION_SERVER;
 import static com.sopt.push.common.Constants.TIME_ZONE_KST;
+import static com.sopt.push.common.Constants.URL_PATH_FORMAT_FAILURE;
 import static com.sopt.push.common.Constants.URL_PATH_FORMAT_ID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -59,6 +60,18 @@ public class WebHookService {
 
     String body = toJson(dto);
     sendWebhook(url, HTTP_METHOD_PATCH, body, SYSTEM_NAME_OPERATION_SERVER);
+  }
+
+  /**
+   * 예약 발송이 실패했다고 operation 서버에 알린다(PATCH {url}/{alarmId}/failure, 본문 없음). operation은 이 알림을 FAILED로
+   * 기록한다. 이 경로를 모르는 서버는 404를 주고, 호출하는 쪽은 로그만 남긴다.
+   */
+  public void scheduleFailureWebHook(String alarmId) {
+    validateAlarmId(alarmId);
+
+    String url =
+        String.format(URL_PATH_FORMAT_FAILURE, envConfig.getMakersOperationServerUrl(), alarmId);
+    sendWebhook(url, HTTP_METHOD_PATCH, "", SYSTEM_NAME_OPERATION_SERVER);
   }
 
   private void sendWebhook(String url, String method, String body, String systemName) {
