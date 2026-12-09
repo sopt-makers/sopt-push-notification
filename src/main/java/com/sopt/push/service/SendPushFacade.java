@@ -1,5 +1,6 @@
 package com.sopt.push.service;
 
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.InvalidEndpointException;
 import com.sopt.push.dto.CreateHistoryDto;
@@ -46,8 +47,9 @@ public class SendPushFacade {
   /**
    * 대상 발송.
    *
-   * @return 한 명 이상에게 보냈으면 true(일부만 성공해도 true). 토큰이 있는 대상이 없거나 전원 실패하면 false. 앱 서버 웹훅(알림함 등록)이 실패하면
-   *     지금처럼 예외를 던진다. 즉시 발송(API Gateway)은 반환값을 쓰지 않고, 예약 발송(EventBridge)은 false·예외를 실패 콜백으로 알린다.
+   * @return 한 명 이상에게 보냈으면 true(일부만 성공해도 true). 토큰이 있는 대상이 없거나 전원 실패하면 false.
+   * @throws AppServerWebHookException 푸시는 나갔지만 앱 서버 웹훅(알림함 등록)이 실패했을 때. 즉시 발송(API Gateway)은 지금처럼 실패
+   *     응답을 주고, 예약 발송(EventBridge)은 푸시가 나갔으므로 성공으로 본다.
    */
   public boolean sendPush(RequestSendPushMessageDto dto) {
 
@@ -80,43 +82,58 @@ public class SendPushFacade {
       notificationStatus = NotificationStatus.SUCCESS;
     }
 
-    if (notificationStatus != NotificationStatus.FAIL) {
-      PushSuccessMessageDto pushSuccessMessageDto =
-          new PushSuccessMessageDto(
-              messageId,
-              pushContext.title(),
-              pushContext.content(),
-              pushContext.category(),
-              WebHookType.SEND,
-              pushContext.deepLink(),
-              pushContext.webLink(),
-              userIds,
-              pushContext.noticeId());
-      webHookService.pushSuccessWebHook(pushSuccessMessageDto);
-    }
+    // 발송 기록을 웹훅보다 먼저 남긴다. 웹훅이 실패해도 나간 기록은 있어야 한다.
+    createSendHistory(pushContext, notificationStatus, userIds, messageId, snsMessageIds);
 
-    CreateHistoryDto createHistoryDto =
-        new CreateHistoryDto(
-            pushContext.transactionId(),
+    if (notificationStatus == NotificationStatus.FAIL) {
+      return false;
+    }
+    PushSuccessMessageDto pushSuccessMessageDto =
+        new PushSuccessMessageDto(
+            messageId,
             pushContext.title(),
             pushContext.content(),
-            pushContext.webLink(),
-            pushContext.deepLink(),
-            NotificationType.PUSH.getValue(),
-            pushContext.service().getValue(),
-            notificationStatus.getValue(),
-            Actions.SEND.getValue(),
-            null,
-            null,
             pushContext.category(),
+            WebHookType.SEND,
+            pushContext.deepLink(),
+            pushContext.webLink(),
             userIds,
-            messageId,
-            snsMessageIds,
-            null,
-            null);
+            pushContext.noticeId());
+    webHookService.pushSuccessWebHook(pushSuccessMessageDto);
+    return true;
+  }
 
-    historyService.createLog(createHistoryDto);
-    return notificationStatus != NotificationStatus.FAIL;
+  /** 발송 기록 저장이 실패해도 이미 나간 발송을 실패로 만들지 않는다(전체 발송과 같은 처리). */
+  private void createSendHistory(
+      PushContext pushContext,
+      NotificationStatus notificationStatus,
+      Set<String> userIds,
+      String messageId,
+      Set<String> snsMessageIds) {
+    try {
+      CreateHistoryDto createHistoryDto =
+          new CreateHistoryDto(
+              pushContext.transactionId(),
+              pushContext.title(),
+              pushContext.content(),
+              pushContext.webLink(),
+              pushContext.deepLink(),
+              NotificationType.PUSH.getValue(),
+              pushContext.service().getValue(),
+              notificationStatus.getValue(),
+              Actions.SEND.getValue(),
+              null,
+              null,
+              pushContext.category(),
+              userIds,
+              messageId,
+              snsMessageIds,
+              null,
+              null);
+      historyService.createLog(createHistoryDto);
+    } catch (Exception e) {
+      log.error("Failed to create history log. messageId: {}", messageId, e);
+    }
   }
 
   private String sendToUser(
@@ -141,13 +158,8 @@ public class SendPushFacade {
     return null;
   }
 
-  /**
-   * 전체 발송(토픽). 토픽 발송이 실패하면 지금처럼 예외를 던진다.
-   *
-   * @return 앱 서버 웹훅(알림함 등록)까지 성공했으면 true. 웹훅이 실패하면 푸시는 나갔어도 false다(알림함에서 공지를 열 수 없어 다시 보내야 한다). 웹훅
-   *     실패는 지금처럼 예외를 던지지 않으므로 즉시 발송(API Gateway)의 동작은 그대로다.
-   */
-  public boolean sendPushAll(RequestSendAllPushMessageDto dto) {
+  /** 전체 발송(토픽). 토픽 발송이 실패하면 예외를 던진다. 토픽 발송 뒤의 앱 서버 웹훅·발송 기록 실패는 로그만 남긴다(푸시는 나갔다). */
+  public void sendPushAll(RequestSendAllPushMessageDto dto) {
     PushContext pushContext = PushContext.from(dto);
     final String messageId = UUID.randomUUID().toString();
     String actualSnsMessageId;
@@ -166,7 +178,6 @@ public class SendPushFacade {
       throw new ExternalException(errorMessage, e);
     }
 
-    boolean webhookSucceeded = false;
     try {
       PushSuccessMessageDto pushSuccessMessageDto =
           new PushSuccessMessageDto(
@@ -180,9 +191,8 @@ public class SendPushFacade {
               Set.of(User.ALL.getValue()),
               pushContext.noticeId());
       webHookService.pushSuccessWebHook(pushSuccessMessageDto);
-      webhookSucceeded = true;
     } catch (Exception e) {
-      log.warn("Failed to send webhook for successful push. messageId: {}", messageId, e);
+      log.error("Failed to send webhook for successful push. messageId: {}", messageId, e);
     }
 
     try {
@@ -209,6 +219,5 @@ public class SendPushFacade {
     } catch (Exception e) {
       log.warn("Failed to create history log for successful push. messageId: {}", messageId, e);
     }
-    return webhookSucceeded;
   }
 }

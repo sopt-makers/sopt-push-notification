@@ -13,6 +13,7 @@ import static com.sopt.push.common.Constants.URL_PATH_FORMAT_FAILURE;
 import static com.sopt.push.common.Constants.URL_PATH_FORMAT_ID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.StatusCode;
 import com.sopt.push.config.EnvConfig;
@@ -42,10 +43,15 @@ public class WebHookService {
     this.envConfig = envConfig;
   }
 
+  /** 앱 서버에 수신자별 알림 등록을 요청한다. 실패하면 {@link AppServerWebHookException}(푸시는 이미 나간 상태)을 던진다. */
   public void pushSuccessWebHook(PushSuccessMessageDto dto) {
     String url = envConfig.getMakersAppServerUrl();
-    String body = toJson(dto);
-    sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
+    try {
+      String body = toJson(dto);
+      sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
+    } catch (ExternalException e) {
+      throw new AppServerWebHookException(e.getMessage(), e);
+    }
   }
 
   public void scheduleSuccessWebHook(String alarmId) {

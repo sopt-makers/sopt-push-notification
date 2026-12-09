@@ -6,11 +6,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.service.SendPushFacade;
 import com.sopt.push.service.WebHookService;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,96 +39,61 @@ class EventBridgeHandlerTest {
   }
 
   @Test
-  @DisplayName("대상 발송이 성공하면 성공 콜백만 보낸다")
-  void sendSuccessNotifiesSuccess() {
+  @DisplayName("대상 발송이 한 명에게라도 나가면 성공 콜백만 보낸다")
+  void sendDeliveredNotifiesSuccess() {
     when(sendPushFacade.sendPush(any())).thenReturn(true);
 
-    String result = handler.handleRequest(event("send"), null);
-
-    assertEquals(EventBridgeHandler.PROCESSED, result);
-    verify(webHookService).scheduleSuccessWebHook(ALARM_ID);
-    verify(webHookService, never()).scheduleFailureWebHook(anyString());
+    assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("send"), null));
+    assertSuccessCallbackOnly();
   }
 
   @Test
-  @DisplayName("대상 발송이 전원 실패하거나 토큰 보유 대상이 없으면 실패 콜백을 보낸다")
-  void sendFailureNotifiesFailure() {
+  @DisplayName("전체 발송이 끝나면 성공 콜백만 보낸다")
+  void sendAllNotifiesSuccess() {
+    assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("sendAll"), null));
+    verify(sendPushFacade).sendPushAll(any());
+    assertSuccessCallbackOnly();
+  }
+
+  @Test
+  @DisplayName("푸시는 나갔지만 앱 서버 웹훅이 실패하면 성공으로 본다(다시 보내면 중복 발송)")
+  void appServerWebhookFailureIsSuccess() {
+    when(sendPushFacade.sendPush(any()))
+        .thenThrow(new AppServerWebHookException("APP SERVER webhook failed", null));
+
+    assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("send"), null));
+    assertSuccessCallbackOnly();
+  }
+
+  @Test
+  @DisplayName("토큰 보유 대상이 없거나 전원 실패해 아무에게도 안 나가면 실패 콜백을 보낸다")
+  void notDeliveredNotifiesFailure() {
     when(sendPushFacade.sendPush(any())).thenReturn(false);
 
-    String result = handler.handleRequest(event("send"), null);
-
-    assertEquals(EventBridgeHandler.FAILED, result);
-    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
-    verify(webHookService, never()).scheduleSuccessWebHook(anyString());
-  }
-
-  @Test
-  @DisplayName("발송 중 예외(앱 서버 웹훅 실패 포함)가 나면 실패 콜백을 보낸다")
-  void sendExceptionNotifiesFailure() {
-    when(sendPushFacade.sendPush(any()))
-        .thenThrow(new ExternalException("APP SERVER webhook failed", null));
-
-    String result = handler.handleRequest(event("send"), null);
-
-    assertEquals(EventBridgeHandler.FAILED, result);
-    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(event("send"), null));
+    assertFailureCallbackOnly();
   }
 
   @Test
   @DisplayName("전체 발송의 토픽 발송이 실패하면 실패 콜백을 보낸다")
-  void sendAllExceptionNotifiesFailure() {
-    when(sendPushFacade.sendPushAll(any()))
-        .thenThrow(new ExternalException("Send Push All error", null));
+  void topicFailureNotifiesFailure() {
+    doThrow(new ExternalException("Send Push All error", null))
+        .when(sendPushFacade)
+        .sendPushAll(any());
 
-    handler.handleRequest(event("sendAll"), null);
-
-    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
-  }
-
-  @Test
-  @DisplayName("전체 발송의 앱 서버 웹훅이 실패하면 실패 콜백을 보낸다")
-  void sendAllWebhookFailureNotifiesFailure() {
-    when(sendPushFacade.sendPushAll(any())).thenReturn(false);
-
-    handler.handleRequest(event("sendAll"), null);
-
-    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
-    verify(webHookService, never()).scheduleSuccessWebHook(anyString());
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(event("sendAll"), null));
+    assertFailureCallbackOnly();
   }
 
   @Test
   @DisplayName("모르는 카테고리 같은 입력 오류면 발송하지 않고 실패 콜백을 보낸다")
   void invalidBodyNotifiesFailure() {
-    Map<String, Object> event =
-        Map.of(
-            "detail",
-            Map.of(
-                "header",
-                Map.of(
-                    "action",
-                    "send",
-                    "transactionId",
-                    "tx",
-                    "service",
-                    "operation",
-                    "alarmId",
-                    ALARM_ID),
-                "body",
-                Map.of(
-                    "title",
-                    "제목",
-                    "content",
-                    "본문",
-                    "category",
-                    "UNKNOWN",
-                    "userIds",
-                    List.of("1"))));
+    Map<String, Object> body = new HashMap<>(sendBody());
+    body.put("category", "UNKNOWN");
 
-    String result = handler.handleRequest(event, null);
-
-    assertEquals(EventBridgeHandler.FAILED, result);
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(event("send", body), null));
     verify(sendPushFacade, never()).sendPush(any());
-    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
+    assertFailureCallbackOnly();
   }
 
   @Test
@@ -136,9 +104,7 @@ class EventBridgeHandlerTest {
         .when(webHookService)
         .scheduleSuccessWebHook(ALARM_ID);
 
-    String result = handler.handleRequest(event("send"), null);
-
-    assertEquals(EventBridgeHandler.PROCESSED, result);
+    assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("send"), null));
     verify(webHookService, never()).scheduleFailureWebHook(anyString());
   }
 
@@ -154,18 +120,53 @@ class EventBridgeHandlerTest {
   }
 
   @Test
-  @DisplayName("detail이 없으면 알림 ID를 알 수 없어 콜백을 보내지 않는다")
-  void missingDetailSendsNoCallback() {
+  @DisplayName("detail을 해석하지 못하면 발송도 콜백도 하지 않는다")
+  void unreadableDetailDoesNothing() {
     assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(Map.of(), null));
-    verify(webHookService, never()).scheduleFailureWebHook(any());
-    verify(webHookService, never()).scheduleSuccessWebHook(any());
+    verifyNoInteractions(sendPushFacade, webHookService);
+  }
+
+  @Test
+  @DisplayName("header나 alarmId가 없으면 알림을 특정할 수 없어 발송도 콜백도 하지 않는다")
+  void missingAlarmIdDoesNothing() {
+    Map<String, Object> noHeader = Map.of("detail", Map.of("body", sendBody()));
+    Map<String, Object> noAlarmId =
+        Map.of(
+            "detail",
+            Map.of(
+                "header",
+                Map.of("action", "send", "transactionId", "tx", "service", "operation"),
+                "body",
+                sendBody()));
+
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(noHeader, null));
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(noAlarmId, null));
+    verifyNoInteractions(sendPushFacade, webHookService);
+  }
+
+  private void assertSuccessCallbackOnly() {
+    verify(webHookService).scheduleSuccessWebHook(ALARM_ID);
+    verify(webHookService, never()).scheduleFailureWebHook(anyString());
+  }
+
+  private void assertFailureCallbackOnly() {
+    verify(webHookService).scheduleFailureWebHook(ALARM_ID);
+    verify(webHookService, never()).scheduleSuccessWebHook(anyString());
+  }
+
+  private static Map<String, Object> sendBody() {
+    return Map.of("title", "제목", "content", "본문", "category", "NOTICE", "userIds", List.of("1"));
   }
 
   private static Map<String, Object> event(String action) {
     Map<String, Object> body =
         action.equals("send")
-            ? Map.of("title", "제목", "content", "본문", "category", "NOTICE", "userIds", List.of("1"))
+            ? sendBody()
             : Map.of("title", "제목", "content", "본문", "category", "NOTICE");
+    return event(action, body);
+  }
+
+  private static Map<String, Object> event(String action, Map<String, Object> body) {
     return Map.of(
         "detail",
         Map.of(

@@ -3,18 +3,26 @@ package com.sopt.push.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.config.EnvConfig;
+import com.sopt.push.dto.PushSuccessMessageDto;
+import com.sopt.push.enums.Category;
+import com.sopt.push.enums.WebHookType;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -31,7 +39,8 @@ class WebHookServiceTest {
   @BeforeEach
   void setUp() {
     webHookService = new WebHookService(httpClient, envConfig);
-    when(envConfig.getMakersOperationServerUrl())
+    lenient()
+        .when(envConfig.getMakersOperationServerUrl())
         .thenReturn("https://operation.example/api/v1/alarms");
   }
 
@@ -52,13 +61,38 @@ class WebHookServiceTest {
     assertEquals(0L, request.getValue().bodyPublisher().orElseThrow().contentLength());
   }
 
-  @Test
-  @DisplayName("operation이 실패 콜백을 거절하면(404·400) 예외를 던진다")
-  void failureWebhookRejectedThrows() throws Exception {
-    when(response.statusCode()).thenReturn(404);
+  @ParameterizedTest
+  @ValueSource(ints = {400, 404})
+  @DisplayName("operation이 실패 콜백을 거절하면(400 받는 조건 불일치, 404 경로 없음) 예외를 던진다")
+  void failureWebhookRejectedThrows(int status) throws Exception {
+    when(response.statusCode()).thenReturn(status);
     when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
         .thenReturn(response);
 
     assertThrows(ExternalException.class, () -> webHookService.scheduleFailureWebHook("197"));
+  }
+
+  @Test
+  @DisplayName("앱 서버 웹훅이 실패하면 푸시가 나간 뒤의 실패로 구분한다")
+  void appServerWebhookFailureIsDistinguished() throws Exception {
+    when(envConfig.getMakersAppServerUrl()).thenReturn("https://app.example/webhook");
+    when(response.statusCode()).thenReturn(500);
+    when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+        .thenReturn(response);
+
+    assertThrows(
+        AppServerWebHookException.class,
+        () ->
+            webHookService.pushSuccessWebHook(
+                new PushSuccessMessageDto(
+                    "m",
+                    "제목",
+                    "본문",
+                    Category.NOTICE,
+                    WebHookType.SEND,
+                    null,
+                    null,
+                    Set.of("1"),
+                    null)));
   }
 }

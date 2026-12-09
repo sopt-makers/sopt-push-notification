@@ -1,15 +1,22 @@
 package com.sopt.push.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.sopt.push.common.AppServerWebHookException;
+import com.sopt.push.common.ExternalException;
 import com.sopt.push.dto.PushSuccessMessageDto;
 import com.sopt.push.dto.RequestSendAllPushMessageDto;
 import com.sopt.push.dto.RequestSendPushMessageDto;
@@ -23,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -112,39 +120,25 @@ class SendPushFacadeTest {
                 new UserTokenInfoDto("1", "token1", "arn1", Platform.ANDROID, null),
                 new UserTokenInfoDto("2", "token2", "arn2", Platform.IOS, null)));
     when(notificationService.platformPush(
-            org.mockito.ArgumentMatchers.eq("arn1"),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any()))
+            eq("arn1"), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn("sns-id");
     when(notificationService.platformPush(
-            org.mockito.ArgumentMatchers.eq("arn2"),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any(),
-            any()))
-        .thenThrow(new com.sopt.push.common.ExternalException("fail", null));
+            eq("arn2"), any(), any(), any(), any(), any(), any(), any()))
+        .thenThrow(new ExternalException("fail", null));
 
     assertTrue(sendPushFacade.sendPush(sendRequest()));
   }
 
   @Test
-  @DisplayName("대상 발송: 전원 실패하면 false이고 웹훅을 보내지 않는다")
+  @DisplayName("대상 발송: 전원 실패하면 false이고 기록은 남기되 웹훅은 보내지 않는다")
   void sendReturnsFalseWhenAllFailed() {
-    when(userService.findTokenByUserIds(anySet()))
-        .thenReturn(Set.of(new UserTokenInfoDto("1", "token", "arn", Platform.ANDROID, null)));
+    givenOneUser();
     when(notificationService.platformPush(any(), any(), any(), any(), any(), any(), any(), any()))
-        .thenThrow(new com.sopt.push.common.ExternalException("fail", null));
+        .thenThrow(new ExternalException("fail", null));
 
     assertFalse(sendPushFacade.sendPush(sendRequest()));
-    verify(webHookService, org.mockito.Mockito.never()).pushSuccessWebHook(any());
+    verify(historyService).createLog(any());
+    verify(webHookService, never()).pushSuccessWebHook(any());
   }
 
   @Test
@@ -156,24 +150,51 @@ class SendPushFacadeTest {
   }
 
   @Test
-  @DisplayName("전체 발송: 앱 서버 웹훅이 실패하면 예외 없이 false")
-  void sendAllReturnsFalseWhenWebhookFailed() {
-    when(notificationService.allTopicPush(any(), any(), any(), any(), any(), any()))
-        .thenReturn("sns-id");
-    doThrow(new com.sopt.push.common.ExternalException("APP SERVER webhook failed", null))
-        .when(webHookService)
-        .pushSuccessWebHook(any());
+  @DisplayName("대상 발송: 발송 기록 저장이 실패해도 나간 발송은 true이고 웹훅을 보낸다")
+  void sendIgnoresHistoryFailure() {
+    givenOneUserDelivered();
+    doThrow(new RuntimeException("DynamoDB error")).when(historyService).createLog(any());
 
-    assertFalse(sendPushFacade.sendPushAll(sendAllRequest()));
+    assertTrue(sendPushFacade.sendPush(sendRequest()));
+    verify(webHookService).pushSuccessWebHook(any());
   }
 
   @Test
-  @DisplayName("전체 발송: 웹훅까지 성공하면 true")
-  void sendAllReturnsTrueWhenWebhookSucceeded() {
+  @DisplayName("대상 발송: 웹훅이 실패하면 기록을 남긴 뒤 예외를 그대로 던진다(즉시 발송 동작 유지)")
+  void sendRecordsHistoryBeforeWebhookFailure() {
+    givenOneUserDelivered();
+    doThrow(new AppServerWebHookException("APP SERVER webhook failed", null))
+        .when(webHookService)
+        .pushSuccessWebHook(any());
+
+    assertThrows(AppServerWebHookException.class, () -> sendPushFacade.sendPush(sendRequest()));
+    InOrder order = inOrder(historyService, webHookService);
+    order.verify(historyService).createLog(any());
+    order.verify(webHookService).pushSuccessWebHook(any());
+  }
+
+  @Test
+  @DisplayName("전체 발송: 앱 서버 웹훅이 실패해도 예외를 던지지 않고 기록을 남긴다")
+  void sendAllSwallowsWebhookFailure() {
     when(notificationService.allTopicPush(any(), any(), any(), any(), any(), any()))
         .thenReturn("sns-id");
+    doThrow(new AppServerWebHookException("APP SERVER webhook failed", null))
+        .when(webHookService)
+        .pushSuccessWebHook(any());
 
-    assertTrue(sendPushFacade.sendPushAll(sendAllRequest()));
+    assertDoesNotThrow(() -> sendPushFacade.sendPushAll(sendAllRequest()));
+    verify(historyService).createLog(any());
+  }
+
+  private void givenOneUser() {
+    when(userService.findTokenByUserIds(anySet()))
+        .thenReturn(Set.of(new UserTokenInfoDto("1", "token", "arn", Platform.ANDROID, null)));
+  }
+
+  private void givenOneUserDelivered() {
+    givenOneUser();
+    when(notificationService.platformPush(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn("sns-id");
   }
 
   private static RequestSendPushMessageDto sendRequest() {

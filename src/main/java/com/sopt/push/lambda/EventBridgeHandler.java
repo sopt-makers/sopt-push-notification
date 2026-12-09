@@ -6,6 +6,7 @@ import static com.sopt.push.util.ValidationUtil.validateDto;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.BusinessException;
 import com.sopt.push.common.ErrorMessage;
 import com.sopt.push.config.AppFactory;
@@ -45,12 +46,13 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
   }
 
   /**
-   * 예약 발송을 실행하고 결과를 operation 서버에 알린다. 성공이면 성공 콜백, 실패면 실패 콜백을 보낸다.
+   * 예약 발송을 실행하고 결과를 operation 서버에 알린다. 푸시가 한 명에게라도 나갔으면 성공 콜백, 아무에게도 안 나갔으면 실패 콜백을 보낸다.
    *
-   * <p>실패: 토큰이 있는 대상 0명, 전원 발송 실패, 처리 중 예외(입력 오류, 전체 발송 실패, 앱 서버 웹훅 실패). 일부만 실패(PARTIAL_SUCCESS)는
-   * 성공이다. 웹훅 실패는 푸시가 나갔어도 알림함에서 열 수 없어 운영진이 다시 보내야 하므로 실패로 본다.
+   * <p>실패: 토큰이 있는 대상 0명, 전원 발송 실패, 입력 오류, 전체 발송(토픽) 실패. 성공: 일부만 실패(PARTIAL_SUCCESS), 푸시는 나갔지만 앱 서버
+   * 웹훅(알림함 등록)이나 발송 기록이 실패한 경우. 나간 발송을 실패로 알리면 운영진이 다시 보내 같은 푸시가 두 번 나간다. 웹훅 실패는 에러 로그로 남긴다.
    *
-   * <p>콜백 자체가 실패하면 로그만 남긴다. 성공 콜백이 실패했다고 실패 콜백을 보내지는 않는다(푸시는 나갔다).
+   * <p>콜백 자체가 실패하면 로그만 남긴다. 성공 콜백이 실패했다고 실패 콜백을 보내지는 않는다. 이벤트를 해석하지 못해 알림 ID를 모르면 발송도 콜백도 하지 않는다.
+   * Lambda 타임아웃이면 콜백이 가지 않는다(재시도는 template.yaml에서 0회로 막는다).
    */
   @Override
   public String handleRequest(Map<String, Object> event, Context context) {
@@ -58,16 +60,23 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
     try {
       detail = extractDetail(event);
     } catch (Exception ex) {
-      log.error("EventBridge error: {}", ex.getMessage());
+      log.error("EventBridge error: cannot read event detail", ex);
       return FAILED;
     }
     String alarmId = Objects.isNull(detail.header()) ? null : detail.header().alarmId();
+    if (Objects.isNull(alarmId) || alarmId.isBlank()) {
+      log.error("EventBridge error: alarmId missing, skip push");
+      return FAILED;
+    }
 
     boolean sent;
     try {
       sent = send(detail);
+    } catch (AppServerWebHookException ex) {
+      log.error("Scheduled push sent but app server webhook failed. alarmId={}", alarmId, ex);
+      sent = true;
     } catch (Exception ex) {
-      log.error("EventBridge error: alarmId={} {}", alarmId, ex.getMessage());
+      log.error("EventBridge error: alarmId={}", alarmId, ex);
       sent = false;
     }
 
@@ -93,7 +102,7 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
     try {
       callback.run();
     } catch (Exception ex) {
-      log.error("Schedule {} callback failed. alarmId={} {}", result, alarmId, ex.getMessage());
+      log.error("Schedule {} callback failed. alarmId={}", result, alarmId, ex);
     }
   }
 
@@ -143,6 +152,7 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
             body.noticeId());
 
     validateDto(finalDto);
-    return sendPushFacade.sendPushAll(finalDto);
+    sendPushFacade.sendPushAll(finalDto);
+    return true;
   }
 }
