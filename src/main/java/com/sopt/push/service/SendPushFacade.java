@@ -150,12 +150,24 @@ public class SendPushFacade {
           userTokenInfoDto.platform());
 
     } catch (InvalidEndpointException ex) {
-      endpointFacade.clean(userTokenInfoDto);
+      cleanInvalidToken(userTokenInfoDto);
 
     } catch (ExternalException ex) {
       log.error("Push failed for user={} err={}", userTokenInfoDto.userId(), ex.getMessage());
     }
     return null;
+  }
+
+  /**
+   * 무효 토큰 정리가 실패해도 다른 대상의 발송은 계속한다. 여기서 예외가 올라가면 반복이 끊겨 남은 대상이 못 받고, 이미 받은 사람이 있어도 발송 실패로 판정된다.
+   * 정리하지 못한 토큰은 다음 발송 때 다시 무효로 걸려 그때 정리한다.
+   */
+  private void cleanInvalidToken(UserTokenInfoDto userTokenInfoDto) {
+    try {
+      endpointFacade.clean(userTokenInfoDto);
+    } catch (Exception e) {
+      log.error("Failed to clean invalid token. user={}", userTokenInfoDto.userId(), e);
+    }
   }
 
   /** 전체 발송(토픽). 토픽 발송이 실패하면 예외를 던진다. 토픽 발송 뒤의 앱 서버 웹훅·발송 기록 실패는 로그만 남긴다(푸시는 나갔다). */

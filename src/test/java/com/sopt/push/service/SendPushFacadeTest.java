@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
+import com.sopt.push.common.InvalidEndpointException;
 import com.sopt.push.dto.PushSuccessMessageDto;
 import com.sopt.push.dto.RequestSendAllPushMessageDto;
 import com.sopt.push.dto.RequestSendPushMessageDto;
@@ -127,6 +128,28 @@ class SendPushFacadeTest {
         .thenThrow(new ExternalException("fail", null));
 
     assertTrue(sendPushFacade.sendPush(sendRequest()));
+  }
+
+  @Test
+  @DisplayName("대상 발송: 무효 토큰 정리가 실패해도 다른 대상에게 보내고 true를 반환한다")
+  void sendContinuesWhenInvalidTokenCleanFails() {
+    UserTokenInfoDto invalid = new UserTokenInfoDto("1", "token1", "arn1", Platform.ANDROID, null);
+    when(userService.findTokenByUserIds(anySet()))
+        .thenReturn(
+            Set.of(invalid, new UserTokenInfoDto("2", "token2", "arn2", Platform.IOS, null)));
+    when(notificationService.platformPush(
+            eq("arn1"), any(), any(), any(), any(), any(), any(), any()))
+        .thenThrow(new InvalidEndpointException("arn1", null));
+    when(notificationService.platformPush(
+            eq("arn2"), any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn("sns-id");
+    doThrow(new RuntimeException("DynamoDB error")).when(endpointFacade).clean(invalid);
+
+    assertTrue(sendPushFacade.sendPush(sendRequest()));
+    verify(notificationService)
+        .platformPush(eq("arn2"), any(), any(), any(), any(), any(), any(), any());
+    verify(historyService).createLog(any());
+    verify(webHookService).pushSuccessWebHook(any());
   }
 
   @Test
