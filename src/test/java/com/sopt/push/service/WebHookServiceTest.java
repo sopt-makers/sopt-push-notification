@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.sopt.push.common.AppServerWebHookException;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -94,5 +96,21 @@ class WebHookServiceTest {
                     null,
                     Set.of("1"),
                     null)));
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"not a url"})
+  @DisplayName("앱 서버 URL 설정이 잘못돼 요청을 만들지 못해도 푸시가 나간 뒤의 실패로 구분한다")
+  void appServerWebhookInvalidUrlIsDistinguished(String url) {
+    when(envConfig.getMakersAppServerUrl()).thenReturn(url);
+
+    assertThrows(AppServerWebHookException.class, () -> webHookService.pushSuccessWebHook(dto()));
+    verifyNoInteractions(httpClient);
+  }
+
+  private static PushSuccessMessageDto dto() {
+    return new PushSuccessMessageDto(
+        "m", "제목", "본문", Category.NOTICE, WebHookType.SEND, null, null, Set.of("1"), null);
   }
 }

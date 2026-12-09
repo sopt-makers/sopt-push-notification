@@ -43,14 +43,17 @@ public class WebHookService {
     this.envConfig = envConfig;
   }
 
-  /** 앱 서버에 수신자별 알림 등록을 요청한다. 실패하면 {@link AppServerWebHookException}(푸시는 이미 나간 상태)을 던진다. */
+  /**
+   * 앱 서버에 수신자별 알림 등록을 요청한다. 푸시는 이미 나간 상태이므로, 실패하면 원인과 상관없이(HTTP 오류, 잘못된 URL 설정 등) {@link
+   * AppServerWebHookException}을 던진다. 예약 발송은 이 예외를 "나간 뒤의 실패"로 보고 성공 콜백을 보낸다.
+   */
   public void pushSuccessWebHook(PushSuccessMessageDto dto) {
     String url = envConfig.getMakersAppServerUrl();
     try {
       String body = toJson(dto);
       sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
-    } catch (ExternalException e) {
-      throw new AppServerWebHookException(e.getMessage(), e);
+    } catch (RuntimeException e) {
+      throw new AppServerWebHookException("APP SERVER webhook failed: " + e.getMessage(), e);
     }
   }
 
@@ -70,7 +73,7 @@ public class WebHookService {
 
   /**
    * 예약 발송이 실패했다고 operation 서버에 알린다(PATCH {url}/{alarmId}/failure, 본문 없음). operation은 이 알림을 FAILED로
-   * 기록한다. 이 경로를 모르는 서버는 404를 주고, 호출하는 쪽은 로그만 남긴다.
+   * 기록한다. 이 경로를 받지 않는 서버는 오류 응답을 주고, 호출하는 쪽은 로그만 남긴다.
    */
   public void scheduleFailureWebHook(String alarmId) {
     validateAlarmId(alarmId);
