@@ -97,6 +97,31 @@ class EventBridgeHandlerTest {
   }
 
   @Test
+  @DisplayName("header의 action·service 값이 잘못돼 detail 변환이 실패해도 알림 ID가 있으면 실패 콜백을 보낸다")
+  void invalidHeaderValueNotifiesFailure() {
+    Map<String, Object> wrongAction =
+        Map.of(
+            "detail",
+            Map.of(
+                "header",
+                Map.of(
+                    "action",
+                    "sendTypo",
+                    "transactionId",
+                    "tx",
+                    "service",
+                    "operation",
+                    "alarmId",
+                    ALARM_ID),
+                "body",
+                sendBody()));
+
+    assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(wrongAction, null));
+    verifyNoInteractions(sendPushFacade);
+    assertFailureCallbackOnly();
+  }
+
+  @Test
   @DisplayName("성공 콜백이 실패해도 실패 콜백을 보내지 않는다")
   void successCallbackFailureDoesNotSendFailureCallback() {
     when(sendPushFacade.sendPush(any())).thenReturn(true);
@@ -120,7 +145,7 @@ class EventBridgeHandlerTest {
   }
 
   @Test
-  @DisplayName("detail을 해석하지 못하면 발송도 콜백도 하지 않는다")
+  @DisplayName("detail이 없으면 발송도 콜백도 하지 않는다")
   void unreadableDetailDoesNothing() {
     assertEquals(EventBridgeHandler.FAILED, handler.handleRequest(Map.of(), null));
     verifyNoInteractions(sendPushFacade, webHookService);
