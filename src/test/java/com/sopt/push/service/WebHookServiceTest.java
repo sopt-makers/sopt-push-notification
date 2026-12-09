@@ -100,8 +100,8 @@ class WebHookServiceTest {
 
   @ParameterizedTest
   @NullSource
-  @ValueSource(strings = {"not a url"})
-  @DisplayName("앱 서버 URL 설정이 잘못돼 요청을 만들지 못해도 푸시가 나간 뒤의 실패로 구분한다")
+  @ValueSource(strings = {"not a url", "ftp://app.example/webhook"})
+  @DisplayName("앱 서버 URL이 없거나 형식·스킴이 잘못돼 요청을 만들지 못해도 푸시가 나간 뒤의 실패로 구분한다")
   void appServerWebhookInvalidUrlIsDistinguished(String url) {
     when(envConfig.getMakersAppServerUrl()).thenReturn(url);
 
