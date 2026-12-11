@@ -9,9 +9,11 @@ import static com.sopt.push.common.Constants.MEDIA_TYPE_APPLICATION_JSON;
 import static com.sopt.push.common.Constants.SYSTEM_NAME_APP_SERVER;
 import static com.sopt.push.common.Constants.SYSTEM_NAME_OPERATION_SERVER;
 import static com.sopt.push.common.Constants.TIME_ZONE_KST;
+import static com.sopt.push.common.Constants.URL_PATH_FORMAT_FAILURE;
 import static com.sopt.push.common.Constants.URL_PATH_FORMAT_ID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.StatusCode;
 import com.sopt.push.config.EnvConfig;
@@ -41,10 +43,18 @@ public class WebHookService {
     this.envConfig = envConfig;
   }
 
+  /**
+   * 앱 서버에 수신자별 알림 등록을 요청한다. 푸시는 이미 나간 상태이므로, 실패하면 원인과 상관없이(HTTP 오류, 잘못된 URL 설정 등) {@link
+   * AppServerWebHookException}을 던진다. 예약 발송은 이 예외를 "나간 뒤의 실패"로 보고 성공 콜백을 보낸다.
+   */
   public void pushSuccessWebHook(PushSuccessMessageDto dto) {
     String url = envConfig.getMakersAppServerUrl();
-    String body = toJson(dto);
-    sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
+    try {
+      String body = toJson(dto);
+      sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
+    } catch (RuntimeException e) {
+      throw new AppServerWebHookException("APP SERVER webhook failed: " + e.getMessage(), e);
+    }
   }
 
   public void scheduleSuccessWebHook(String alarmId) {
@@ -59,6 +69,18 @@ public class WebHookService {
 
     String body = toJson(dto);
     sendWebhook(url, HTTP_METHOD_PATCH, body, SYSTEM_NAME_OPERATION_SERVER);
+  }
+
+  /**
+   * 예약 발송이 실패했다고 operation 서버에 알린다(PATCH {url}/{alarmId}/failure, 본문 없음). operation은 이 알림을 FAILED로
+   * 기록한다. 이 경로를 받지 않는 서버는 오류 응답을 주고, 호출하는 쪽은 로그만 남긴다.
+   */
+  public void scheduleFailureWebHook(String alarmId) {
+    validateAlarmId(alarmId);
+
+    String url =
+        String.format(URL_PATH_FORMAT_FAILURE, envConfig.getMakersOperationServerUrl(), alarmId);
+    sendWebhook(url, HTTP_METHOD_PATCH, "", SYSTEM_NAME_OPERATION_SERVER);
   }
 
   private void sendWebhook(String url, String method, String body, String systemName) {
