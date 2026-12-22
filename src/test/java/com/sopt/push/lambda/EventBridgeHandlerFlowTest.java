@@ -15,6 +15,7 @@ import com.sopt.push.service.HistoryService;
 import com.sopt.push.service.NotificationService;
 import com.sopt.push.service.SendPushFacade;
 import com.sopt.push.service.UserService;
+import com.sopt.push.service.WebHookApiKeyProvider;
 import com.sopt.push.service.WebHookService;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -43,13 +44,14 @@ class EventBridgeHandlerFlowTest {
   @Mock private EndpointFacade endpointFacade;
   @Mock private HttpClient httpClient;
   @Mock private EnvConfig envConfig;
+  @Mock private WebHookApiKeyProvider apiKeyProvider;
   @Mock private HttpResponse<String> response;
 
   private EventBridgeHandler handler;
 
   @BeforeEach
   void setUp() {
-    WebHookService webHookService = new WebHookService(httpClient, envConfig);
+    WebHookService webHookService = new WebHookService(httpClient, envConfig, apiKeyProvider);
     SendPushFacade sendPushFacade =
         new SendPushFacade(
             notificationService,

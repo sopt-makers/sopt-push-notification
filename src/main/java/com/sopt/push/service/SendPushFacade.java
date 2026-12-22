@@ -1,6 +1,5 @@
 package com.sopt.push.service;
 
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.InvalidEndpointException;
 import com.sopt.push.dto.CreateHistoryDto;
@@ -45,11 +44,10 @@ public class SendPushFacade {
   }
 
   /**
-   * 대상 발송.
+   * 대상 발송. 푸시가 나간 뒤의 앱 서버 웹훅(알림함 등록)·발송 기록 실패는 로그만 남긴다(전체 발송과 같은 처리). 실패로 응답하면 호출한 쪽이 다시 보내 같은 푸시가
+   * 두 번 나간다.
    *
    * @return 한 명 이상에게 보냈으면 true(일부만 성공해도 true). 토큰이 있는 대상이 없거나 전원 실패하면 false.
-   * @throws AppServerWebHookException 푸시는 나갔지만 앱 서버 웹훅(알림함 등록)이 실패했을 때. 즉시 발송(API Gateway)은 지금처럼 실패
-   *     응답을 주고, 예약 발송(EventBridge)은 푸시가 나갔으므로 성공으로 본다.
    */
   public boolean sendPush(RequestSendPushMessageDto dto) {
 
@@ -88,18 +86,22 @@ public class SendPushFacade {
     if (notificationStatus == NotificationStatus.FAIL) {
       return false;
     }
-    PushSuccessMessageDto pushSuccessMessageDto =
-        new PushSuccessMessageDto(
-            messageId,
-            pushContext.title(),
-            pushContext.content(),
-            pushContext.category(),
-            WebHookType.SEND,
-            pushContext.deepLink(),
-            pushContext.webLink(),
-            userIds,
-            pushContext.noticeId());
-    webHookService.pushSuccessWebHook(pushSuccessMessageDto);
+    try {
+      PushSuccessMessageDto pushSuccessMessageDto =
+          new PushSuccessMessageDto(
+              messageId,
+              pushContext.title(),
+              pushContext.content(),
+              pushContext.category(),
+              WebHookType.SEND,
+              pushContext.deepLink(),
+              pushContext.webLink(),
+              userIds,
+              pushContext.noticeId());
+      webHookService.pushSuccessWebHook(pushSuccessMessageDto);
+    } catch (Exception e) {
+      log.error("Failed to send webhook for successful push. messageId: {}", messageId, e);
+    }
     return true;
   }
 

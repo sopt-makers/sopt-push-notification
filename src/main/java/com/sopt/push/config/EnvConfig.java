@@ -12,6 +12,7 @@ public final class EnvConfig {
   private static final String PLATFORM_APPLICATION_IOS_ENV = "PLATFORM_APPLICATION_iOS";
   private static final String PLATFORM_APPLICATION_ANDROID_ENV = "PLATFORM_APPLICATION_ANDROID";
   private static final String SLACK_FAILURE_WEBHOOK_URL_ENV = "SLACK_FAILURE_WEBHOOK_URL";
+  private static final String WEBHOOK_API_KEY_PARAMETER_ENV = "WEBHOOK_API_KEY_PARAMETER";
 
   private final String dynamoDbTableName;
   private final String allTopicArn;
@@ -20,6 +21,7 @@ public final class EnvConfig {
   private final String platformApplicationIosArn;
   private final String platformApplicationAndroidArn;
   private final String slackFailureWebhookUrl;
+  private final String webhookApiKeyParameter;
 
   public EnvConfig() {
     this.dynamoDbTableName = getRequiredEnv(DYNAMODB_TABLE_ENV_VAR);
@@ -29,6 +31,7 @@ public final class EnvConfig {
     this.platformApplicationIosArn = getRequiredEnv(PLATFORM_APPLICATION_IOS_ENV);
     this.platformApplicationAndroidArn = getRequiredEnv(PLATFORM_APPLICATION_ANDROID_ENV);
     this.slackFailureWebhookUrl = getOptionalEnv(SLACK_FAILURE_WEBHOOK_URL_ENV);
+    this.webhookApiKeyParameter = getOptionalEnv(WEBHOOK_API_KEY_PARAMETER_ENV);
   }
 
   private static String getRequiredEnv(String key) {
