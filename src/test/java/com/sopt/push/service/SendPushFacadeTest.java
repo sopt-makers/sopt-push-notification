@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anySet;
@@ -15,7 +14,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.InvalidEndpointException;
 import com.sopt.push.dto.PushSuccessMessageDto;
@@ -183,14 +181,14 @@ class SendPushFacadeTest {
   }
 
   @Test
-  @DisplayName("대상 발송: 웹훅이 실패하면 기록을 남긴 뒤 예외를 그대로 던진다(즉시 발송 동작 유지)")
-  void sendRecordsHistoryBeforeWebhookFailure() {
+  @DisplayName("대상 발송: 앱 서버 웹훅이 실패해도 나간 발송은 true이고, 기록은 웹훅보다 먼저 남긴다")
+  void sendIgnoresWebhookFailure() {
     givenOneUserDelivered();
-    doThrow(new AppServerWebHookException("APP SERVER webhook failed", null))
+    doThrow(new ExternalException("APP SERVER webhook failed", null))
         .when(webHookService)
         .pushSuccessWebHook(any());
 
-    assertThrows(AppServerWebHookException.class, () -> sendPushFacade.sendPush(sendRequest()));
+    assertTrue(sendPushFacade.sendPush(sendRequest()));
     InOrder order = inOrder(historyService, webHookService);
     order.verify(historyService).createLog(any());
     order.verify(webHookService).pushSuccessWebHook(any());
@@ -201,7 +199,7 @@ class SendPushFacadeTest {
   void sendAllSwallowsWebhookFailure() {
     when(notificationService.allTopicPush(any(), any(), any(), any(), any(), any()))
         .thenReturn("sns-id");
-    doThrow(new AppServerWebHookException("APP SERVER webhook failed", null))
+    doThrow(new ExternalException("APP SERVER webhook failed", null))
         .when(webHookService)
         .pushSuccessWebHook(any());
 

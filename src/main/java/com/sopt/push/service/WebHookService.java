@@ -1,7 +1,10 @@
 package com.sopt.push.service;
 
 import static com.sopt.push.common.Constants.FORMATTER;
+import static com.sopt.push.common.Constants.HEADER_API_KEY;
 import static com.sopt.push.common.Constants.HEADER_CONTENT_TYPE;
+import static com.sopt.push.common.Constants.HEADER_SERVICE_NAME;
+import static com.sopt.push.common.Constants.HTTPS;
 import static com.sopt.push.common.Constants.HTTP_METHOD_PATCH;
 import static com.sopt.push.common.Constants.HTTP_METHOD_POST;
 import static com.sopt.push.common.Constants.HTTP_REQUEST_TIMEOUT_SECONDS;
@@ -11,9 +14,9 @@ import static com.sopt.push.common.Constants.SYSTEM_NAME_OPERATION_SERVER;
 import static com.sopt.push.common.Constants.TIME_ZONE_KST;
 import static com.sopt.push.common.Constants.URL_PATH_FORMAT_FAILURE;
 import static com.sopt.push.common.Constants.URL_PATH_FORMAT_ID;
+import static com.sopt.push.common.Constants.WEBHOOK_SERVICE_NAME;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.common.StatusCode;
 import com.sopt.push.config.EnvConfig;
@@ -36,25 +39,20 @@ public class WebHookService {
   private final HttpClient httpClient;
   private final ObjectMapper objectMapper;
   private final EnvConfig envConfig;
+  private final WebHookApiKeyProvider apiKeyProvider;
 
-  public WebHookService(HttpClient httpClient, EnvConfig envConfig) {
+  public WebHookService(
+      HttpClient httpClient, EnvConfig envConfig, WebHookApiKeyProvider apiKeyProvider) {
     this.httpClient = httpClient;
     this.objectMapper = ObjectMapperConfig.getObjectMapper();
     this.envConfig = envConfig;
+    this.apiKeyProvider = apiKeyProvider;
   }
 
-  /**
-   * 앱 서버에 수신자별 알림 등록을 요청한다. 푸시는 이미 나간 상태이므로, 실패하면 원인과 상관없이(HTTP 오류, 잘못된 URL 설정 등) {@link
-   * AppServerWebHookException}을 던진다. 예약 발송은 이 예외를 "나간 뒤의 실패"로 보고 성공 콜백을 보낸다.
-   */
+  /** 앱 서버에 수신자별 알림 등록을 요청한다. 푸시는 이미 나간 상태이므로, 호출하는 쪽은 실패해도 발송을 실패로 만들지 않는다. */
   public void pushSuccessWebHook(PushSuccessMessageDto dto) {
-    String url = envConfig.getMakersAppServerUrl();
-    try {
-      String body = toJson(dto);
-      sendWebhook(url, HTTP_METHOD_POST, body, SYSTEM_NAME_APP_SERVER);
-    } catch (RuntimeException e) {
-      throw new AppServerWebHookException("APP SERVER webhook failed: " + e.getMessage(), e);
-    }
+    sendWebhook(
+        envConfig.getMakersAppServerUrl(), HTTP_METHOD_POST, toJson(dto), SYSTEM_NAME_APP_SERVER);
   }
 
   public void scheduleSuccessWebHook(String alarmId) {
@@ -122,12 +120,25 @@ public class WebHookService {
   }
 
   private HttpRequest createRequest(String url, String method, String body) {
-    return HttpRequest.newBuilder()
-        .uri(URI.create(url))
-        .header(HEADER_CONTENT_TYPE, MEDIA_TYPE_APPLICATION_JSON)
-        .method(method, HttpRequest.BodyPublishers.ofString(body))
-        .timeout(Duration.ofSeconds(HTTP_REQUEST_TIMEOUT_SECONDS))
-        .build();
+    URI uri = URI.create(url);
+    HttpRequest.Builder builder =
+        HttpRequest.newBuilder()
+            .uri(uri)
+            .header(HEADER_CONTENT_TYPE, MEDIA_TYPE_APPLICATION_JSON)
+            .method(method, HttpRequest.BodyPublishers.ofString(body))
+            .timeout(Duration.ofSeconds(HTTP_REQUEST_TIMEOUT_SECONDS));
+    if (!HTTPS.equalsIgnoreCase(uri.getScheme())) {
+      log.error("Webhook URL is not HTTPS. Sending without API key.");
+      return builder.build();
+    }
+    apiKeyProvider
+        .find()
+        .ifPresent(
+            apiKey ->
+                builder
+                    .header(HEADER_API_KEY, apiKey)
+                    .header(HEADER_SERVICE_NAME, WEBHOOK_SERVICE_NAME));
+    return builder.build();
   }
 
   private boolean isSuccess(int status) {

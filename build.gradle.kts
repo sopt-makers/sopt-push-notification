@@ -29,6 +29,7 @@ dependencies {
     // AWS SDK v2
     implementation(platform("software.amazon.awssdk:bom:2.40.7"))
     implementation("software.amazon.awssdk:sns")
+    implementation("software.amazon.awssdk:ssm")
     implementation("software.amazon.awssdk:dynamodb")
     implementation("software.amazon.awssdk:url-connection-client")
     implementation("software.amazon.awssdk:dynamodb-enhanced")

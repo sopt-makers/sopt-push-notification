@@ -9,7 +9,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.service.SendPushFacade;
 import com.sopt.push.service.WebHookService;
@@ -52,16 +51,6 @@ class EventBridgeHandlerTest {
   void sendAllNotifiesSuccess() {
     assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("sendAll"), null));
     verify(sendPushFacade).sendPushAll(any());
-    assertSuccessCallbackOnly();
-  }
-
-  @Test
-  @DisplayName("푸시는 나갔지만 앱 서버 웹훅이 실패하면 성공으로 본다(다시 보내면 중복 발송)")
-  void appServerWebhookFailureIsSuccess() {
-    when(sendPushFacade.sendPush(any()))
-        .thenThrow(new AppServerWebHookException("APP SERVER webhook failed", null));
-
-    assertEquals(EventBridgeHandler.PROCESSED, handler.handleRequest(event("send"), null));
     assertSuccessCallbackOnly();
   }
 

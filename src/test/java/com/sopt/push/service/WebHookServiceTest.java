@@ -2,13 +2,14 @@ package com.sopt.push.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.ExternalException;
 import com.sopt.push.config.EnvConfig;
 import com.sopt.push.dto.PushSuccessMessageDto;
@@ -17,13 +18,14 @@ import com.sopt.push.enums.WebHookType;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -34,13 +36,14 @@ class WebHookServiceTest {
 
   @Mock private HttpClient httpClient;
   @Mock private EnvConfig envConfig;
+  @Mock private WebHookApiKeyProvider apiKeyProvider;
   @Mock private HttpResponse<String> response;
 
   private WebHookService webHookService;
 
   @BeforeEach
   void setUp() {
-    webHookService = new WebHookService(httpClient, envConfig);
+    webHookService = new WebHookService(httpClient, envConfig, apiKeyProvider);
     lenient()
         .when(envConfig.getMakersOperationServerUrl())
         .thenReturn("https://operation.example/api/v1/alarms");
@@ -75,38 +78,56 @@ class WebHookServiceTest {
   }
 
   @Test
-  @DisplayName("앱 서버 웹훅이 실패하면 푸시가 나간 뒤의 실패로 구분한다")
-  void appServerWebhookFailureIsDistinguished() throws Exception {
+  @DisplayName("앱 서버 웹훅과 성공·실패 콜백 모두 API 키와 서비스 이름 헤더를 넣는다")
+  void sendsApiKeyHeaders() throws Exception {
     when(envConfig.getMakersAppServerUrl()).thenReturn("https://app.example/webhook");
-    when(response.statusCode()).thenReturn(500);
-    when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
-        .thenReturn(response);
+    when(apiKeyProvider.find()).thenReturn(Optional.of("test-key"));
+    givenResponse(200);
 
-    assertThrows(
-        AppServerWebHookException.class,
-        () ->
-            webHookService.pushSuccessWebHook(
-                new PushSuccessMessageDto(
-                    "m",
-                    "제목",
-                    "본문",
-                    Category.NOTICE,
-                    WebHookType.SEND,
-                    null,
-                    null,
-                    Set.of("1"),
-                    null)));
+    webHookService.pushSuccessWebHook(dto());
+    webHookService.scheduleSuccessWebHook("197");
+    webHookService.scheduleFailureWebHook("197");
+
+    ArgumentCaptor<HttpRequest> requests = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(httpClient, times(3)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+    for (HttpRequest request : requests.getAllValues()) {
+      assertEquals(List.of("test-key"), request.headers().allValues("X-Api-Key"));
+      assertEquals(List.of("push"), request.headers().allValues("X-Service-Name"));
+    }
   }
 
-  @ParameterizedTest
-  @NullSource
-  @ValueSource(strings = {"not a url", "ftp://app.example/webhook"})
-  @DisplayName("앱 서버 URL이 없거나 형식·스킴이 잘못돼 요청을 만들지 못해도 푸시가 나간 뒤의 실패로 구분한다")
-  void appServerWebhookInvalidUrlIsDistinguished(String url) {
-    when(envConfig.getMakersAppServerUrl()).thenReturn(url);
+  @Test
+  @DisplayName("키가 없으면 두 헤더 없이 보낸다")
+  void sendsWithoutHeadersWhenKeyMissing() throws Exception {
+    when(apiKeyProvider.find()).thenReturn(Optional.empty());
+    givenResponse(204);
 
-    assertThrows(AppServerWebHookException.class, () -> webHookService.pushSuccessWebHook(dto()));
-    verifyNoInteractions(httpClient);
+    webHookService.scheduleFailureWebHook("197");
+
+    ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(httpClient).send(request.capture(), any(HttpResponse.BodyHandler.class));
+    assertTrue(request.getValue().headers().firstValue("X-Api-Key").isEmpty());
+    assertTrue(request.getValue().headers().firstValue("X-Service-Name").isEmpty());
+  }
+
+  @Test
+  @DisplayName("HTTPS가 아닌 주소에는 키를 읽지도 넣지도 않고 보낸다")
+  void sendsWithoutKeyWhenUrlIsNotHttps() throws Exception {
+    when(envConfig.getMakersOperationServerUrl()).thenReturn("http://operation.example/alarms");
+    givenResponse(204);
+
+    webHookService.scheduleFailureWebHook("197");
+
+    ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(httpClient).send(request.capture(), any(HttpResponse.BodyHandler.class));
+    assertTrue(request.getValue().headers().firstValue("X-Api-Key").isEmpty());
+    verifyNoInteractions(apiKeyProvider);
+  }
+
+  private void givenResponse(int status) throws Exception {
+    when(response.statusCode()).thenReturn(status);
+    when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+        .thenReturn(response);
   }
 
   private static PushSuccessMessageDto dto() {

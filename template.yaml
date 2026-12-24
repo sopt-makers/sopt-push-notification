@@ -53,6 +53,8 @@ Globals:
         MAKERS_APP_SERVER_URL: !Ref MakersAppServerUrl
         MAKERS_OPERATION_SERVER_URL: !Ref MakersOperationServerUrl
         SLACK_FAILURE_WEBHOOK_URL: !Ref SlackFailureWebhookUrl
+        # 값이 아니라 SSM 파라미터 이름이다. 파라미터(SecureString)는 직접 만든다. 없으면 웹훅을 키 없이 보낸다.
+        WEBHOOK_API_KEY_PARAMETER: !Sub "/sopt/push/${Stage}/webhook-api-key"
 
 Resources:
 
@@ -128,6 +130,16 @@ Resources:
                   - logs:CreateLogStream
                   - logs:PutLogEvents
                 Resource: "arn:aws:logs:*:*:*"
+
+        - PolicyName: WebhookApiKeyAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sopt/push/${Stage}/webhook-api-key"
 
         - PolicyName: SQSAccess
           PolicyDocument:

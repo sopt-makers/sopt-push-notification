@@ -12,6 +12,7 @@ import com.sopt.push.service.NotificationService;
 import com.sopt.push.service.SendPushFacade;
 import com.sopt.push.service.SlackAlertService;
 import com.sopt.push.service.UserService;
+import com.sopt.push.service.WebHookApiKeyProvider;
 import com.sopt.push.service.WebHookService;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -56,7 +57,9 @@ public class AppFactory {
     this.endpointFacade =
         new EndpointFacade(this.deviceTokenService, this.userService, this.notificationService);
 
-    this.webHookService = new WebHookService(httpClient, envConfig);
+    this.webHookService =
+        new WebHookService(
+            httpClient, envConfig, new WebHookApiKeyProvider(awsConfig.ssmClient(), envConfig));
     this.sendPushFacade =
         new SendPushFacade(
             this.notificationService,

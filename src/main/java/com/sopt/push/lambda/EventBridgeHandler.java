@@ -6,7 +6,6 @@ import static com.sopt.push.util.ValidationUtil.validateDto;
 import com.amazonaws.services.lambda.runtime.Context;
 import com.amazonaws.services.lambda.runtime.RequestHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sopt.push.common.AppServerWebHookException;
 import com.sopt.push.common.BusinessException;
 import com.sopt.push.common.ErrorMessage;
 import com.sopt.push.config.AppFactory;
@@ -69,9 +68,6 @@ public class EventBridgeHandler implements RequestHandler<Map<String, Object>, S
     boolean sent;
     try {
       sent = send(extractDetail(event));
-    } catch (AppServerWebHookException ex) {
-      log.error("Scheduled push sent but app server webhook failed. alarmId={}", alarmId, ex);
-      sent = true;
     } catch (Exception ex) {
       log.error("EventBridge error: alarmId={}", alarmId, ex);
       sent = false;
