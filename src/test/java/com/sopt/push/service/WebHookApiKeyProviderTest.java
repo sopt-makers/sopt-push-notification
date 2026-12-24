@@ -3,17 +3,22 @@ package com.sopt.push.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.sopt.push.config.EnvConfig;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -64,6 +69,39 @@ class WebHookApiKeyProviderTest {
     assertTrue(provider.find().isEmpty());
     assertEquals(Optional.of("test-key"), provider.find());
     verify(ssmClient, times(3)).getParameter(anyRequest());
+  }
+
+  @Test
+  @DisplayName("5분이 지나면 바뀐 키를 다시 읽고, 다시 읽기에 실패하면 전에 읽은 키를 쓴다")
+  void reloadsAfterTtl() {
+    when(envConfig.getWebhookApiKeyParameter()).thenReturn(PARAMETER);
+    when(ssmClient.getParameter(anyRequest()))
+        .thenReturn(response("old-key"))
+        .thenThrow(ParameterNotFoundException.builder().message("not found").build())
+        .thenReturn(response("new-key"));
+    Clock clock = mock(Clock.class);
+    Instant start = Instant.parse("2030-01-01T00:00:00Z");
+    when(clock.instant()).thenReturn(start);
+    WebHookApiKeyProvider provider = new WebHookApiKeyProvider(ssmClient, envConfig, clock);
+
+    assertEquals(Optional.of("old-key"), provider.find());
+    when(clock.instant()).thenReturn(start.plus(WebHookApiKeyProvider.CACHE_TTL).minusMillis(1));
+    assertEquals(Optional.of("old-key"), provider.find());
+    verify(ssmClient, times(1)).getParameter(anyRequest());
+
+    when(clock.instant()).thenReturn(start.plus(WebHookApiKeyProvider.CACHE_TTL));
+    assertEquals(Optional.of("old-key"), provider.find());
+    assertEquals(Optional.of("new-key"), provider.find());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"line1\nline2", "with space", "한글"})
+  @DisplayName("헤더에 넣을 수 없는 키는 쓰지 않는다(예외 메시지로 키가 로그에 남는 것을 막는다)")
+  void rejectsMalformedKey(String value) {
+    when(envConfig.getWebhookApiKeyParameter()).thenReturn(PARAMETER);
+    when(ssmClient.getParameter(anyRequest())).thenReturn(response(value));
+
+    assertTrue(new WebHookApiKeyProvider(ssmClient, envConfig).find().isEmpty());
   }
 
   @Test

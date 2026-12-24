@@ -4,6 +4,7 @@ import static com.sopt.push.common.Constants.FORMATTER;
 import static com.sopt.push.common.Constants.HEADER_API_KEY;
 import static com.sopt.push.common.Constants.HEADER_CONTENT_TYPE;
 import static com.sopt.push.common.Constants.HEADER_SERVICE_NAME;
+import static com.sopt.push.common.Constants.HTTPS;
 import static com.sopt.push.common.Constants.HTTP_METHOD_PATCH;
 import static com.sopt.push.common.Constants.HTTP_METHOD_POST;
 import static com.sopt.push.common.Constants.HTTP_REQUEST_TIMEOUT_SECONDS;
@@ -119,12 +120,17 @@ public class WebHookService {
   }
 
   private HttpRequest createRequest(String url, String method, String body) {
+    URI uri = URI.create(url);
     HttpRequest.Builder builder =
         HttpRequest.newBuilder()
-            .uri(URI.create(url))
+            .uri(uri)
             .header(HEADER_CONTENT_TYPE, MEDIA_TYPE_APPLICATION_JSON)
             .method(method, HttpRequest.BodyPublishers.ofString(body))
             .timeout(Duration.ofSeconds(HTTP_REQUEST_TIMEOUT_SECONDS));
+    if (!HTTPS.equalsIgnoreCase(uri.getScheme())) {
+      log.error("Webhook URL is not HTTPS. Sending without API key.");
+      return builder.build();
+    }
     apiKeyProvider
         .find()
         .ifPresent(

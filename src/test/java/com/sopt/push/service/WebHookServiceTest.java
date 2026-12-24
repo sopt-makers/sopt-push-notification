@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.sopt.push.common.ExternalException;
@@ -107,6 +108,20 @@ class WebHookServiceTest {
     verify(httpClient).send(request.capture(), any(HttpResponse.BodyHandler.class));
     assertTrue(request.getValue().headers().firstValue("X-Api-Key").isEmpty());
     assertTrue(request.getValue().headers().firstValue("X-Service-Name").isEmpty());
+  }
+
+  @Test
+  @DisplayName("HTTPS가 아닌 주소에는 키를 읽지도 넣지도 않고 보낸다")
+  void sendsWithoutKeyWhenUrlIsNotHttps() throws Exception {
+    when(envConfig.getMakersOperationServerUrl()).thenReturn("http://operation.example/alarms");
+    givenResponse(204);
+
+    webHookService.scheduleFailureWebHook("197");
+
+    ArgumentCaptor<HttpRequest> request = ArgumentCaptor.forClass(HttpRequest.class);
+    verify(httpClient).send(request.capture(), any(HttpResponse.BodyHandler.class));
+    assertTrue(request.getValue().headers().firstValue("X-Api-Key").isEmpty());
+    verifyNoInteractions(apiKeyProvider);
   }
 
   private void givenResponse(int status) throws Exception {
