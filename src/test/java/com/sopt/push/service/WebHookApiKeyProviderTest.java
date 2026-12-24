@@ -94,6 +94,27 @@ class WebHookApiKeyProviderTest {
     assertEquals(Optional.of("new-key"), provider.find());
   }
 
+  @Test
+  @DisplayName("유효 시간은 SSM 조회를 시작한 시각부터 센다")
+  void ttlStartsWhenLoadStarts() {
+    when(envConfig.getWebhookApiKeyParameter()).thenReturn(PARAMETER);
+    Clock clock = mock(Clock.class);
+    Instant start = Instant.parse("2030-01-01T00:00:00Z");
+    when(clock.instant()).thenReturn(start);
+    when(ssmClient.getParameter(anyRequest()))
+        .thenAnswer(
+            invocation -> {
+              when(clock.instant()).thenReturn(start.plusSeconds(3));
+              return response("old-key");
+            })
+        .thenReturn(response("new-key"));
+    WebHookApiKeyProvider provider = new WebHookApiKeyProvider(ssmClient, envConfig, clock);
+
+    assertEquals(Optional.of("old-key"), provider.find());
+    when(clock.instant()).thenReturn(start.plus(WebHookApiKeyProvider.CACHE_TTL));
+    assertEquals(Optional.of("new-key"), provider.find());
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"line1\nline2", "with space", "한글"})
   @DisplayName("헤더에 넣을 수 없는 키는 쓰지 않는다(예외 메시지로 키가 로그에 남는 것을 막는다)")

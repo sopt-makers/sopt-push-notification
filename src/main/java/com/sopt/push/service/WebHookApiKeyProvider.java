@@ -9,7 +9,8 @@ import lombok.extern.slf4j.Slf4j;
 import software.amazon.awssdk.services.ssm.SsmClient;
 
 /**
- * 웹훅에 넣을 API 키를 SSM SecureString에서 읽는다. 읽은 값은 5분 동안 다시 쓴다. 키를 바꾸면 늦어도 5분 뒤의 웹훅부터 새 키를 쓴다.
+ * 웹훅에 넣을 API 키를 SSM SecureString에서 읽는다. 읽은 값은 5분 동안 다시 쓴다. 키를 바꾸면 5분 안에 새 키로 바뀌지만, 다시 읽기에 실패하는 동안은
+ * 옛 키를 계속 쓴다.
  *
  * <p>키를 읽지 못해도 푸시와 웹훅은 막지 않는다. 전에 읽은 키가 있으면 그 키로, 없으면 헤더 없이 보내고 다음 웹훅에서 다시 읽는다. 키를 요구하는 서버라면 그 웹훅은
  * 401로 실패한다.
@@ -36,11 +37,13 @@ public class WebHookApiKeyProvider {
   }
 
   public synchronized Optional<String> find() {
-    if (parameterName != null && !clock.instant().isBefore(expiresAt)) {
+    Instant now = clock.instant();
+    if (parameterName != null && !now.isBefore(expiresAt)) {
       String loaded = load();
       if (loaded != null) {
         cachedKey = loaded;
-        expiresAt = clock.instant().plus(CACHE_TTL);
+        // 조회 중에 키가 바뀌어도 5분을 넘기지 않도록 조회를 시작한 시각부터 센다.
+        expiresAt = now.plus(CACHE_TTL);
       }
     }
     return Optional.ofNullable(cachedKey);
